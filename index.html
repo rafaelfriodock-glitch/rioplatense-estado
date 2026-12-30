@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Estado de cargas — Rioplatense</title>
+  <style>
+    :root{--bg:#f1f5f9;--card:#fff;--navy:#0b2545;--blue:#0284c7;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    header{background:linear-gradient(90deg,var(--navy),var(--blue));color:#fff;padding:18px 20px}
+    .wrap{max-width:1080px;margin:0 auto;padding:18px 16px}
+    h1{margin:0;font-size:20px;font-weight:800;letter-spacing:.2px}
+    .sub{margin:4px 0 0;font-size:13px;opacity:.9}
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+    input{flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:14px}
+    button{padding:10px 14px;border:0;border-radius:10px;background:var(--navy);color:#fff;font-weight:700;cursor:pointer}
+    .meta{font-size:12px;color:var(--muted)}
+    .card{background:var(--card);border-radius:14px;box-shadow:0 6px 20px rgba(15,23,42,.06);overflow:hidden}
+    .table-wrap{overflow-x:auto}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+    th{background:#f8fafc;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+    .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#e0f2fe;color:#0369a1}
+    .empty{padding:28px;text-align:center;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap" style="padding:0">
+      <h1 id="titulo">OPERACIONES RIOPLATENSE</h1>
+      <div class="sub" id="subtitulo">ADUANA · Estado público en vivo</div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="toolbar">
+      <input id="buscar" type="search" placeholder="Buscar por referencia, descripción, contenedor o estado...">
+      <button id="btnRefresh" type="button">Actualizar</button>
+      <span class="meta" id="actualizado">Cargando...</span>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr id="theadRow"></tr>
+          </thead>
+          <tbody id="tbodyRows">
+            <tr><td class="empty">Cargando estado...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const ENDPOINT = 'https://script.google.com/macros/s/AKfycbzunywi1BiuqR69p8kqfE-8uWqMSAROgfvfGyWE4VkdtyAR7n6tjmizzohPw-KJI0J_TA/exec';
+    let rowsCache = [];
+    let headersCache = [];
+
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function render() {
+      const q = document.getElementById('buscar').value.trim().toLowerCase();
+      const thead = document.getElementById('theadRow');
+      const tbody = document.getElementById('tbodyRows');
+
+      thead.innerHTML = headersCache.map(h => `<th>${esc(h)}</th>`).join('');
+
+      const filtered = rowsCache.filter(r => {
+        if (!q) return true;
+        return Object.values(r).some(v => String(v ?? '').toLowerCase().includes(q));
+      });
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td class="empty" colspan="${Math.max(headersCache.length, 1)}">No hay cargas para mostrar.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const vals = headersCache.length ? headersCache.map(h => r[h] ?? '') : Object.values(r);
+        return '<tr>' + vals.map((val, i) => {
+          const isEstado = String(headersCache[i] || '').toUpperCase().includes('ESTADO');
+          return `<td>${isEstado ? `<span class="badge">${esc(val)}</span>` : esc(val)}</td>`;
+        }).join('') + '</tr>';
+      }).join('');
+    }
+
+    async function cargar() {
+      const act = document.getElementById('actualizado');
+      act.textContent = 'Actualizando...';
+      try {
+        const res = await fetch(`${ENDPOINT}?_=${Date.now()}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Respuesta inválida');
+
+        if (data.meta?.titulo) document.getElementById('titulo').textContent = data.meta.titulo;
+        if (data.meta?.subtitulo) document.getElementById('subtitulo').textContent = data.meta.subtitulo;
+        headersCache = Array.isArray(data.headers) && data.headers.length
+          ? data.headers
+          : ['REFERENCIA', 'DESCRIPCIÓN', 'LLEGADA', 'SALIDA', 'CONTENEDOR/CAMIÓN', 'ESTADO'];
+
+        rowsCache = (data.items || []).map(item => {
+          if (Array.isArray(item)) {
+            const obj = {};
+            headersCache.forEach((h, i) => obj[h] = item[i] ?? '');
+            return obj;
+          }
+          return {
+            'REFERENCIA': item.referencia ?? item.REFERENCIA ?? '',
+            'DESCRIPCIÓN': item.descripcion ?? item.DESCRIPCIÓN ?? '',
+            'LLEGADA': item.llegada ?? item.LLEGADA ?? '',
+            'SALIDA': item.salida ?? item.SALIDA ?? '',
+            'CONTENEDOR/CAMIÓN': item.contenedor ?? item['CONTENEDOR/CAMIÓN'] ?? '',
+            'ESTADO': item.estado ?? item.ESTADO ?? ''
+          };
+        });
+
+        render();
+        act.textContent = data.meta?.actualizadoEn ? `Actualizado: ${data.meta.actualizadoEn}` : 'Actualizado recién';
+      } catch (err) {
+        act.textContent = 'Error al cargar';
+        document.getElementById('tbodyRows').innerHTML = `<tr><td class="empty">No se pudo leer el estado: ${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    document.getElementById('buscar').addEventListener('input', render);
+    document.getElementById('btnRefresh').addEventListener('click', cargar);
+    cargar();
+  </script>
+</body>
+</html>
